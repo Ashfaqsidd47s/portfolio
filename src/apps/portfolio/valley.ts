@@ -1,3 +1,4 @@
+import { landscape, meadow, noise } from "./landscape"
 import panorama from "./range.webp"
 import * as T from "three"
 import { createRng } from "@/os/kernel/rng"
@@ -59,11 +60,10 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
   const { add, finish } = scenery(scene)
   const trees: Obstacle[] = []
   const timber = "#60352d"
-  scene.fog = new T.FogExp2(0xc5e2ed, 0.0068)
+  scene.fog = new T.FogExp2(0xc5e2ed, 0.0043)
   scene.background = new T.Color(0x99d2ee)
   const range = new T.TextureLoader().load(panorama, loaded)
   range.colorSpace = T.SRGBColorSpace
-  range.wrapS = T.MirroredRepeatWrapping
   const sky = new T.Mesh(
     new T.SphereGeometry(240, 32, 24),
     new T.ShaderMaterial({
@@ -75,7 +75,11 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
       fragmentShader: `uniform sampler2D range; varying vec3 v;
     void main(){
       vec3 n=normalize(v);
-      vec2 uv=vec2(.5+atan(n.x,-n.z)*.63661977,(n.y+.069)*2.135);
+      // Keep the peaks large in front. Fold the mirrored UVs before the
+      // texture lookup so the rear meridian has continuous mip derivatives.
+      float angle=atan(n.x,-n.z);
+      float u=.5+angle*mix(.465,.318309886,smoothstep(1.,3.14159265,abs(angle)));
+      vec2 uv=vec2(1.-abs(mod(u,2.)-1.),(n.y+.045)*2.16);
       gl_FragColor=texture2D(range,uv);
       gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.008,.109,.439),smoothstep(.935,1.07,uv.y));
       #include <colorspace_fragment>
@@ -83,10 +87,16 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
     }),
   )
   scene.add(sky)
-  scene.add(new T.HemisphereLight(0xfff6f2, 0x9abcde, 1.85))
-  const sun = new T.DirectionalLight(0xffe5bc, 2.05)
-  sun.position.set(-32, 51, 24)
-  scene.add(sun)
+  scene.add(new T.HemisphereLight(0xfffaf6, 0xbec9e0, 1.7))
+  const sun = new T.DirectionalLight(0xffefd9, 2.44)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024, 1024)
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 2, far: 72 })
+  sun.shadow.normalBias = 0.024
+  sun.shadow.bias = -0.00035
+  scene.add(sun, sun.target)
+  const clock = landscape(scene, add)
+  meadow(scene, clock)
   // One continuous terrain grid, cut away for the stream.
   const ground = new T.PlaneGeometry(112, 124, 112, 124).rotateX(-Math.PI / 2)
   const pos = ground.getAttribute("position"),
@@ -95,16 +105,18 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
     const x = pos.getX(i),
       z = pos.getZ(i)
     pos.setY(i, Math.abs(z - riverZ) < 3 ? -1 : floor(x, z))
-    const tint = new T.Color("#22793c").lerp(
-      new T.Color("#81c645"),
-      0.42 + 0.22 * Math.cos(x * 0.34 + z * 0.27) + next() * 0.23,
+    const tint = new T.Color("#155530").lerp(
+      new T.Color("#69a83b"),
+      0.25 + 0.39 * noise(x * 0.41, z * 0.3) + next() * 0.21,
     )
     if (Math.abs(z - riverZ) <= 3) tint.set("#ccaa7b")
     tints.push(tint.r, tint.g, tint.b)
   }
   ground.setAttribute("color", new T.Float32BufferAttribute(tints, 3))
   ground.computeVertexNormals()
-  scene.add(new T.Mesh(ground, new T.MeshLambertMaterial({ vertexColors: true })))
+  const turf = new T.Mesh(ground, new T.MeshLambertMaterial({ vertexColors: true }))
+  turf.receiveShadow = true
+  scene.add(turf)
   add("box", "#26b8c1", 0, -0.18, riverZ, 138, 0.22, 6.1)
   for (const x of bridges) {
     for (let j = -8; j <= 8; j++)
@@ -126,23 +138,34 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
   const points: number[] = [],
     colors: number[] = [],
     faces: number[] = []
-  const widths = [-1.89, -1.78, -1.72, -1, -0.055, 0.055, 1, 1.72, 1.78, 1.89]
+  const widths = [-2.09, -1.85, -1.68, -1.535, -1, -0.039, 0.039, 1, 1.535, 1.68, 1.85, 2.09]
   for (const line of trails) {
     const curve = new T.CatmullRomCurve3(line.map((p) => new T.Vector3(p.x, 0, p.z)))
     const count = Math.ceil(curve.getLength() * 4)
     for (let j = 0; j <= count; j++) {
       const pt = curve.getPointAt(j / count)
       const tangent = curve.getTangentAt(j / count)
-      const inStream = Math.abs(pt.z - riverZ) < 3.03
+      const inStream = Math.abs(pt.z - riverZ) < 2.83
+      if (j % 12 === 0 && !inStream) {
+        const x = pt.x + 2.37 * tangent.z,
+          z = pt.z - 2.37 * tangent.x
+        add("box", "#eee6d9", x, floor(x, z) + 0.36, z, 0.098, 0.75, 0.119)
+        add("box", "#d89939", x, floor(x, z) + 0.66, z, 0.102, 0.108, 0.121)
+      }
       for (let k = 1; k < widths.length; k++) {
-        const paint = k === 2 || k === 8 || (k === 5 && j % 12 < 7)
-        const c = new T.Color(paint ? "#faf6e5" : "#606773")
+        const paint = (k === 3 || k === 9) && j % 12 < 6
+        const c = new T.Color(
+          paint ? "#fffdf3" : k === 6 ? "#ffab28" : k === 1 || k === 11 ? "#a59374" : "#535666",
+        )
         const idx = points.length / 3
         for (const side of [widths[k - 1], widths[k]]) {
           const x = pt.x + side * tangent.z,
             z = pt.z - side * tangent.x
-          points.push(x, floor(x, z) + 0.046, z)
-          colors.push(c.r, c.g, c.b)
+          // Ease the roadbed down onto the timber deck at both abutments.
+          const lift = T.MathUtils.smoothstep(Math.abs(z - riverZ), 3, 4.5)
+          points.push(x, floor(x, z) + 0.036 + 0.032 * lift, z)
+          const light = 0.54 + noise(x * 0.87, z * 0.78) * 0.54 + noise(x * 2, z * 1.95) * 0.44
+          colors.push(c.r * light, c.g * light, c.b * light)
         }
         if (j && !inStream) {
           const prev = idx - 2 * (widths.length - 1)
@@ -155,7 +178,9 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
   road.setAttribute("position", new T.Float32BufferAttribute(points, 3))
   road.setAttribute("color", new T.Float32BufferAttribute(colors, 3))
   road.computeVertexNormals()
-  scene.add(new T.Mesh(road, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })))
+  const asphalt = new T.Mesh(road, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
+  asphalt.receiveShadow = true
+  scene.add(asphalt)
   // Walk up to the curtain from the south.
   const y0 = floor(booth.x, booth.z)
   function wall(c: string, x: number, y: number, z: number, w: number, h: number, d: number) {
@@ -185,6 +210,14 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
     wall("#ffcc59", s * 1.83, 1.29, 1.25, 0.52, 0.105, 0.05)
     wall("#539a85", s * 2.23, 1.36, 0, 0.055, 2.64, 2.21)
   }
+  wall("#69402b", 1.05, 1.15, -1.007, 1, 2.27, 0.18)
+  wall("#d8a142", 0.728, 1.11, -0.828, 0.062, 0.06, 0.041)
+  for (let i = 0; i < 23; i++) {
+    const x = (i - 11) * 0.166
+    const y = 2.31 + 0.079 * x * x
+    wall("#6a4734", x, y, 0.93, 0.17, 0.016, 0.019)
+    if (i % 3 === 1) add("rock", "#ffe19c", booth.x + x, y0 + y - 0.059, booth.z + 0.93, 0.073, 0.112, 0.073)
+  }
   const label = document.createElement("canvas")
   label.width = 512
   label.height = 108
@@ -206,7 +239,7 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
     const x = next() * 110 - 55,
       z = next() * 109 - 55,
       y = floor(x, z)
-    if (Math.abs(z - riverZ) < 3.7 || (x > -7 && x < 14 && z > 1 && z < 43) || roadDistance({ x, z }) < 4.8)
+    if (Math.abs(z - riverZ) < 3.7 || (x > -15 && x < 14 && z > -26 && z < 43) || roadDistance({ x, z }) < 4.8)
       continue
     if (Math.abs(x) < 23 && z < 29 && z > -45 && next() < 0.76) continue
     const h = (1.4 + next() * 4.8) * (z < -22 ? 0.58 : 1)
@@ -216,39 +249,42 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
       ["#1a4945", "#246153", "#357955"],
       ["#326253", "#4f8655", "#719f56"],
     ])
-    // Irregular boughs break up the conical silhouettes near the meadow.
-    if (Math.abs(x) < 31 && Math.abs(z - 6) < 39) {
-      for (let k = 0; k < 15; k++) {
-        const a = k * 2.4,
-          t = k / 15,
-          r = h * (0.165 - 0.105 * t)
+    if (i % 3 || z > 0) {
+      for (let j = 0; j < 12; j++) {
+        const a = j * 2.4
         add(
-          "pine",
-          colors[Math.floor(t * 3)],
-          x + Math.sin(a) * r * 0.75,
-          y + h * (0.33 + 0.53 * t),
-          z + Math.cos(a) * r * 0.75,
-          r * 1.23,
-          h * 0.23,
-          r * 1.22,
-          0.49,
+          "rock",
+          colors[j % 3],
+          x + Math.sin(a) * h * 0.15,
+          y + h * (0.54 + 0.029 * j),
+          z + Math.cos(a) * h * 0.15,
+          h * 0.39,
+          h * 0.38,
+          h * 0.4,
+          0.23,
           a,
         )
       }
+    } else {
+      for (let j = 0; j < 33; j++) {
+        const a = j * 2.4,
+          t = j / 33,
+          r = h * (0.18 - 0.155 * t)
+        add(
+          "rock",
+          colors[Math.floor(t * 3)],
+          x + Math.sin(a) * r * 0.83,
+          y + h * (0.29 + 0.66 * t),
+          z + Math.cos(a) * r * 0.83,
+          r * 1.55,
+          h * 0.071,
+          r * 2.35,
+          0.09,
+          a,
+          0.32,
+        )
+      }
     }
-    for (let j = 0; j < 3; j++)
-      add(
-        "pine",
-        colors[j],
-        x,
-        y + h * (0.42 + j * 0.18),
-        z,
-        h * (0.49 - j * 0.081),
-        h * 0.49,
-        h * (0.49 - j * 0.081),
-        0,
-        next(),
-      )
     if (Math.abs(x) < 24 && Math.abs(z - 6) < 33) {
       trees.push({ x, z, r: 0.78 })
     }
@@ -258,8 +294,8 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
       z = next() * 62 - 25,
       y = floor(x, z)
     if (Math.abs(z - riverZ) < 3.22 || roadDistance({ x, z }) < 2.16) continue
-    const h = 0.06 + next() * 0.21
-    add("grass", pick(["#7aab3c", "#65a642", "#cee155"]), x, y + h * 0.34, z, 0.09, h, 0.12, next() - 0.5)
+    const h = 0.21 + next() * 0.24
+
     if (i % 19 === 0) {
       const color = pick(["#fff9dc", "#fffefa", "#ffe370", "#eed2fa"])
       for (let j = 0; j < 5; j++) {
@@ -268,7 +304,7 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
       }
       add("speck", "#ffb20b", x, y + h * 0.83 + 0.017, z, 0.066, 0.067, 0.066)
     }
-    if (i % 80 === 0) add("rock", "#959781", x, y, z, 0.4, 0.3, 0.55)
+    if (i % 210 === 0) add("rock", "#959781", x, y, z, 0.4, 0.3, 0.55)
   }
   // Bake woodland shade into the terrain without a live shadow pass.
   const attr = ground.getAttribute("color")
@@ -294,5 +330,11 @@ export function buildValley(scene: T.Scene, loaded: () => void) {
   for (let i = 0; i < 90; i++)
     ripples.setMatrixAt(i, new T.Matrix4().makeTranslation(int(-40, 40), -0.056, riverZ + next() * 5 - 2.5))
   scene.add(ripples)
-  return { trees, ripples, sky, range, map }
+  scene.traverse((o) => {
+    if (o instanceof T.InstancedMesh && o.geometry.type === "BoxGeometry") {
+      o.castShadow = true
+      o.receiveShadow = true
+    }
+  })
+  return { trees, ripples, sky, range, map, sun, clock }
 }

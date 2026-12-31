@@ -37,7 +37,7 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
   const [phase, setPhase] = useState<"cabin" | "starting" | "opening" | "ride">("cabin")
   const [fallback, setFallback] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
-  const [near, setNear] = useState(false)
+  const [near, setNear] = useState<"outfit" | "garden" | null>(null)
   const [moved, setMoved] = useState(false)
 
   const dialog = useRef<HTMLDivElement>(null)
@@ -48,6 +48,7 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
     pedal: 0,
     orbit: 0,
     pitch: 0,
+    zoom: 1,
     mode: 0,
     sprint: false,
     crouch: false,
@@ -200,7 +201,8 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
       }
       if (near && key === "KeyE" && !e.repeat) {
         e.preventDefault()
-        setPanel("outfit")
+        if (near === "garden") reset()
+        else setPanel("outfit")
       }
       if (key === "KeyR" && !e.repeat) {
         restart()
@@ -216,7 +218,7 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
       window.removeEventListener("keydown", keydown, true)
       window.removeEventListener("keyup", keyup)
     }
-  }, [active, phase, riding, interactive, near, panel, fallback, closePanel, gear, restart])
+  }, [active, phase, riding, interactive, near, panel, fallback, closePanel, gear, restart, reset])
   useEffect(() => {
     const el = dialog.current
     if (!el) return
@@ -231,6 +233,12 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
         ref={canvas}
         className="gh-world"
         aria-label="Explore Garhwal on foot or by bicycle"
+        onWheel={(e) => {
+          if (!interactive || e.ctrlKey) return
+          const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1)
+          input.current.zoom = clamp(input.current.zoom * Math.exp(delta * 0.0012), 0.51, 1.55)
+          engine.current?.refresh()
+        }}
         onPointerDown={(e) => {
           if (!interactive) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -300,18 +308,15 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
           </button>
         </div>
         {near ? (
-          <button className="gh-btn gh-prompt" onClick={() => setPanel("outfit")}>
-            Try on an outfit <ArrowRight size={16} />
+          <button className="gh-btn gh-prompt" onClick={() => (near === "garden" ? reset() : setPanel("outfit"))}>
+            {near === "garden" ? "Return to garden" : "Try on an outfit"} <ArrowRight size={16} />
           </button>
         ) : (
           !moved && (
             <div className="gh-hint">
-              Try on a jacket in the dressing room ahead on your right.
-              <small>
-                {isPhone
-                  ? "Move with the joystick. Drag to look around."
-                  : "WASD to move · Drag to look · B to ride · M for map"}
-              </small>
+              {isPhone
+                ? "Try on a jacket in the dressing room ahead on your right."
+                : "WASD to walk, Shift to run, drag to look"}
             </div>
           )
         )}

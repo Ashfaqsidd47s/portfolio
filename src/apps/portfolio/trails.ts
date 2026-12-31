@@ -1,5 +1,6 @@
 export type Point = { x: number; z: number }
 export const start = { x: 3.2, z: 25 }
+export const doorway = { x: 5.51, z: 31.6 }
 export const booth = { x: 7.25, z: 12 }
 export const trails = [
   [
@@ -27,7 +28,9 @@ export const hill = (x: number, z: number) => {
   )
 }
 export function floor(x: number, z: number) {
-  const bank = clamp((Math.abs(z - riverZ) - 3) / 3, 0, 1)
+  // Grade the approach gradually where the road crosses the river.
+  const approach = clamp(1 - Math.abs(x - bridges[0]) / 7, 0, 1)
+  const bank = clamp((Math.abs(z - riverZ) - 3) / (3 + 7 * approach), 0, 1)
   return hill(x, z) * bank + 0.22 * (1 - bank)
 }
 
@@ -47,6 +50,7 @@ export function roadDistance(p: Point) {
 
 export type Obstacle = Point & { r: number }
 export function canRide(x: number, z: number, trees: Obstacle[]) {
+  if (Math.abs(x - doorway.x) < 1.22 && Math.abs(z - doorway.z) < 0.37) return false
   if (Math.abs(x - booth.x) < 2.4 && Math.abs(z - booth.z) < 1.35) return false
   if (Math.abs(x) > 21 || z > 34 || z < -23) return false
   if (Math.abs(z - riverZ) < 3.4 && !bridges.some((b) => Math.abs(x - b) < 1.65)) return false

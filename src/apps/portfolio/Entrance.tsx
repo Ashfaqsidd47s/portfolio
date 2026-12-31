@@ -7,6 +7,7 @@ export function Entrance({ phase, enter, active }: { phase: string; enter: () =>
   const canvas = useRef<HTMLCanvasElement>(null)
   const model = useRef<ReturnType<typeof garden> | null>(null)
   const timer = useRef(0)
+  const pressedAt = useRef(0)
   const drag = useRef<{ x: number; y: number; start: number; chair: boolean; id: number } | null>(null)
   const music = useRef<HTMLAudioElement>(null)
   const [night, setNight] = useState(false)
@@ -23,7 +24,8 @@ export function Entrance({ phase, enter, active }: { phase: string; enter: () =>
         model.current = garden(el, Array.from(el.parentElement!.querySelectorAll(".gh-hot")))
         setStatus("ready")
       })
-      .catch(() => {
+      .catch((error) => {
+        console.warn("Could not start the garden", error)
         if (!disposed) setStatus("fallback")
       })
     return () => {
@@ -61,6 +63,9 @@ export function Entrance({ phase, enter, active }: { phase: string; enter: () =>
       data-night={night}
       data-state={status}
       inert={phase !== "cabin"}
+      onWheel={(e) => {
+        if (e.deltaY > 6 && active && phase === "cabin") enter()
+      }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         const target = e.target as HTMLElement
@@ -97,7 +102,11 @@ export function Entrance({ phase, enter, active }: { phase: string; enter: () =>
           e.currentTarget.setPointerCapture(e.pointerId)
           cancel()
           hold(true)
+          pressedAt.current = e.timeStamp
           timer.current = window.setTimeout(enter, 850)
+        }}
+        onPointerUp={(e) => {
+          if (e.timeStamp - pressedAt.current >= 850) enter()
         }}
         onLostPointerCapture={cancel}
         onPointerCancel={cancel}
@@ -170,7 +179,9 @@ export function Entrance({ phase, enter, active }: { phase: string; enter: () =>
               ? "Keep holding…"
               : hint
                 ? "Hold the door a little longer"
-                : "Hold the door or swipe up to enter"}
+                : window.matchMedia("(pointer: coarse)").matches
+                  ? "Hold the door or swipe up to enter"
+                  : "Scroll in or hold the door to enter"}
         </b>
         <p>Drag sideways to turn. Move the chair anywhere.</p>
       </footer>
