@@ -448,3 +448,29 @@
 .gh-bar h2 {
   font: inherit;
 }
+
+@container (aspect-ratio >= 1/1) {
+  .gh-root[data-phone="false"] .gh-hot:not(:hover, :focus-visible, [data-holding="true"]) span {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .gh-root[data-phone="false"] .gh-hot span {
+    transition: opacity 0.2s;
+  }
+  .gh-root[data-phone="false"] .gh-actions {
+    display: none;
+  }
+  .gh-root[data-phone="false"] .gh-hint {
+    bottom: 10%;
+    font-weight: 450;
+    background: #0b191bb5;
+    padding: 0.54em 1.14em;
+  }
+  .gh-root[data-phone="false"] .gh-gear {
+    opacity: 0.64;
+    transition: opacity 0.25s;
+  }
+  .gh-root[data-phone="false"] .gh-gear:is(:hover, :focus-within) {
+    opacity: 1;
+  }
+}

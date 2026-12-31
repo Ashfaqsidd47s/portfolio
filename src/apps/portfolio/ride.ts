@@ -1,14 +1,16 @@
 import * as T from "three"
+import { gate } from "./landscape"
 import { explorer } from "./explorer"
 import { bicycle } from "./bicycle"
 import { buildValley } from "./valley"
-import { advance, booth, clamp, distance, floor, riverZ, riderState, start } from "./trails"
+import { advance, booth, doorway, clamp, distance, floor, riverZ, riderState, start } from "./trails"
 
 export type Controls = {
   pedal: number
   turn: number
   orbit: number
   pitch: number
+  zoom: number
   mode: number
   color: string
   sprint: boolean
@@ -20,22 +22,34 @@ export function createRide(
 
   pin: SVGGElement,
   controls: Controls,
-  nearby: (present: boolean) => void,
+  nearby: (present: "garden" | "outfit" | null) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
-    antialias: false,
+    antialias: true,
     alpha: false,
     powerPreference: "high-performance",
   })
+  // A slow GPU can still be drawing the meadow when the next animation
+  // frame starts. Keep processing movement but never queue stale camera views.
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  let pending: WebGLSync | null = null
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
   const density = Math.min(1.4, window.devicePixelRatio)
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(53, 1, 0.075, 350)
-  const { trees, ripples, sky, range, map } = buildValley(scene, () => {
+  const { trees, ripples, sky, range, map, sun, clock } = buildValley(scene, () => {
     dirty = true
   })
+  const portal = gate()
+  portal.position.set(doorway.x, floor(doorway.x, doorway.z), doorway.z)
+  scene.add(portal)
   const bike = bicycle()
   const avatar = explorer()
+  bike.group.traverse((o) => {
+    if (o instanceof T.Mesh) o.castShadow = true
+  })
   scene.add(bike.group, avatar.root)
   let riding = false,
     altitude = 0,
@@ -61,25 +75,29 @@ export function createRide(
     renderer.setPixelRatio(Math.min(density, Math.sqrt(860000 / (w * h))))
     renderer.setSize(w, h, false)
     camera.aspect = w / h
+    camera.fov = camera.aspect < 0.8 ? 53 : 48
     camera.updateProjectionMatrix()
   }
   resize()
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   const player = riderState()
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
   let adjusting = false,
+    zoom = 1,
     rise = 0,
     last = 0,
+    idleFrame = 0,
     time = 0,
     frame = 0,
-    near = false,
+    near: "garden" | "outfit" | null = null,
     active = false,
     heading = 0,
     viewHeight = 0
 
   function render(dt: number) {
     if (!w || !h) return
-    time += dt
+    time = performance.now() * 0.001
     const { pedal, turn } = controls
     // On foot, walk toward the view selected by dragging.
     if (pedal > 0 && !dragging && !controls.mode && controls.orbit) {
@@ -97,6 +115,9 @@ export function createRide(
     if (!altitude) velocity = 0
     advance(player, dt, pedal, turn, trees, pace)
     const { x, z, yaw, roll } = player
+    sun.target.position.set(x, 0, z)
+    sun.position.set(x + 19, 24, z + 9)
+    if (!still) clock.value = time
     if ((pedal || turn) && !dragging) controls.orbit *= Math.exp(-dt * 3.6)
     heading += (yaw - heading) * (1 - Math.exp(-dt * 9))
     const y = floor(x, z) + (Math.abs(z - riverZ) < 3.2 ? 0.062 : 0.09)
@@ -125,7 +146,10 @@ export function createRide(
     shade.rotation.y = -yaw
     ripples.position.x = Math.sin(time * 0.8) * 1.4
     const angle = heading + controls.orbit
-    const len = camera.aspect < 0.8 ? 12.4 : 8.99
+    const portrait = camera.aspect < 0.8
+    zoom = dt && !still ? T.MathUtils.damp(zoom, controls.zoom, 12, dt) : controls.zoom
+    const len = (portrait ? 12.4 : cycle ? 7.25 : 5.68) * zoom
+    const close = portrait ? 0 : Math.max(0, 1 - zoom)
     const dx = -Math.sin(angle),
       dz = Math.cos(angle)
     let lift = 0
@@ -138,34 +162,45 @@ export function createRide(
         lift = Math.max(lift, 5)
     }
     rise = dt ? rise + (lift - rise) * (1 - Math.exp(-dt * 8)) : lift
-    adjusting = Math.abs(lift - rise) > 0.01
+    adjusting = Math.abs(lift - rise) > 0.01 || Math.abs(zoom - controls.zoom) > 0.001
     // Damp ground-following motion over rocks and the bridge.
     viewHeight = dt ? T.MathUtils.damp(viewHeight, y, 10, dt) : y
     adjusting ||= Math.abs(viewHeight - y) > 0.003
     const elevation = controls.pitch + rise
-    const offset = 0.969 * Math.max(0, 1 - distance(player, start) / 8)
+    const offset = (portrait ? 0.969 : 0) * Math.max(0, 1 - distance(player, start) / 8)
     const cx = x + dz * offset,
       cz = z - dx * offset
     camera.position.set(
       cx + dx * len,
-      Math.max(floor(cx + dx * len, cz + dz * len) + 0.8, viewHeight + 2.42 + elevation),
+      Math.max(floor(cx + dx * len, cz + dz * len) + 0.8, viewHeight + (portrait ? 2.42 : 2.15) + elevation),
       cz + dz * len,
     )
-    camera.lookAt(cx - dx * 1.5, viewHeight + 1.71, cz - dz * 1.5)
+    camera.lookAt(cx - dx * 1.5, viewHeight + (portrait ? 1.71 : 1.61 - close * 0.95), cz - dz * 1.5)
     sky.position.copy(camera.position)
     camera.updateMatrixWorld()
-    const next = distance(player, booth) < 4.85
+    portal.visible = (doorway.x - x) * dx + (doorway.z - z) * dz < 1.4
+    const next = distance(player, booth) < 4.85 ? "outfit" : distance(player, doorway) < 2.75 ? "garden" : null
     if (near !== next) {
       near = next
       nearby(near)
     }
     pin.ownerSVGElement?.setAttribute("viewBox", [x - 17, z - 17, 34, 34].join(" "))
     pin.setAttribute("transform", "translate(" + x + " " + z + ") rotate(" + (yaw * 180) / Math.PI + ")")
+    if (pending) {
+      if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        dirty = true
+        return
+      }
+      gl.deleteSync(pending)
+    }
     renderer.render(scene, camera)
+    pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    gl.flush()
   }
   let dragging = false
   function tick(now: number) {
     if (
+      (!still && now - idleFrame > 49) ||
       dirty ||
       controls.jump ||
       altitude ||
@@ -175,10 +210,12 @@ export function createRide(
       controls.pedal ||
       Math.abs(heading - player.yaw) > 0.001 ||
       Math.abs(player.speed) > 0.02
-    )
+    ) {
+      dirty = false
+      idleFrame = now
       render(last ? clamp((now - last) / 1000, 0, 0.06) : 0)
+    }
     last = now
-    dirty = false
     if (active) frame = requestAnimationFrame(tick)
   }
   return {
@@ -206,11 +243,12 @@ export function createRide(
       controls.orbit = 0
       altitude = velocity = 0
       if (!dest) {
-        park(2.04, 23.96, 0.47)
+        park(camera.aspect < 0.8 ? 2.04 : 1.69, 23.96, 0.21)
         riding = false
       }
 
       controls.pitch = 0
+      controls.zoom = 1
       heading = player.yaw
       render(0)
     },
@@ -227,6 +265,8 @@ export function createRide(
         }
       })
       for (const r of resources) r.dispose()
+      if (pending) gl.deleteSync(pending)
+      sun.shadow.dispose()
       range.dispose()
       map.dispose()
       renderer.dispose()

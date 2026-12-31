@@ -13,6 +13,13 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
   const hemi = new T.HemisphereLight(0xfffdf7, 0xffdbb9, 1.87)
   const sun = new T.DirectionalLight(0xffefc9, 2.1)
   sun.position.set(-6, 11, 5)
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  sun.castShadow = true
+  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 34 })
+  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.normalBias = 0.015
+  sun.shadow.bias = -0.0004
   const lamp = new T.PointLight(0xffb349, 0, 9)
   lamp.position.set(2.43, 3.94, 0.07)
   scene.add(sun, hemi, lamp)
@@ -25,6 +32,8 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
   function shape(parent: T.Object3D, geo: T.BufferGeometry, c: string, x: number, y: number, z: number) {
     const m = new T.Mesh(geo, new T.MeshLambertMaterial({ color: c }))
     m.position.set(x, y, z)
+    m.receiveShadow = true
+    m.castShadow = geo.type !== "PlaneGeometry"
     parent.add(m)
     return m
   }
@@ -89,7 +98,22 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
     })
   }
   // A garden island with a flagstone ring and a winding stone approach.
-  disk("#849341", 0, -0.2, 0, 4.76, 0.38)
+  // A soft contact shadow under the uneven flower bed.
+  const floorShadow = new T.Mesh(
+    new T.PlaneGeometry(13, 12),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader:
+        "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader:
+        "varying vec2 v;void main(){gl_FragColor=vec4(.15,.11,.05,.38*(1.-smoothstep(.25,.49,distance(v,vec2(.5)))));}",
+    }),
+  )
+  floorShadow.rotation.x = -Math.PI / 2
+  floorShadow.position.set(0.19, -0.17, -0.25)
+  scene.add(floorShadow)
+  disk("#808142", 0, -0.097, 0, 4.69, 0.189)
   disk("#dfbf86", 0, -0.044, 0, 3.41, 0.11)
   disk(white, 0, 0.033, 0, 2.92, 0.065)
   disk(red, 0, 0.069, 0, 2.72, 0.015)
@@ -185,8 +209,8 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
         u = r * Math.sqrt(1 - v * v)
       const col =
         v + next() * 0.5 > 0.56
-          ? pick(["#aebe37", "#73982b", "#d1d743", "#8da538"])
-          : pick(["#406c27", "#2f5821", "#5a8825", "#699228"])
+          ? pick(["#93b33f", "#5c902a", "#b8c642", "#658631"])
+          : pick(["#305821", "#28481f", "#336122", "#527d29"])
       add(
         "rock",
         col,
@@ -201,6 +225,36 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
         next() * 3,
       )
     }
+  }
+  // Rope swing, fence and sign along the tree side.
+  branch("#69412a", [-3.12, 1.85, -1.38], [-5.66, 2.38, -0.94], 0.148, 0.072)
+  for (const x of [-5.32, -4.67]) branch("#7d5536", [x, 2.19, -1.026], [x, 0.419, -1.035], 0.014)
+  soft("#b47948", -5, 0.414, -1.035, 0.905, 0.083, 0.35)
+  soft("#815536", -4.37, 0.48, 0.93, 0.094, 1.11, 0.086)
+  sign(-4.37, 1.043, 0.96, 1.028, 0.51, "Doon  ·  0 km")
+  for (let i = 0; i < 4; i++) {
+    const z = 0.2 + i * 0.69,
+      x = -3.91 + i * 0.145
+    soft(wood, x, 0.41, z, 0.118, 0.842, 0.12)
+    if (i) for (const h of [0.27, 0.63]) branch(wood, [x, h, z], [x - 0.145, h, z - 0.69], 0.041)
+  }
+  for (let i = 0; i < 120; i++) {
+    const a = next() * 6.283,
+      r = 4.69 + next() * 0.35,
+      x = r * Math.sin(a),
+      z = r * Math.cos(a)
+    if (x > -2 && x < 0.2 && z > 2) continue
+    const w = next() * 0.58 + 0.14
+    add("rock", pick(["#9d916f", "#79744e", "#92964c", "#6d8836"]), x, -0.03, z, w, w * 0.69, w * 0.85, next(), a)
+  }
+  for (let i = 0; i < 1750; i++) {
+    const a = next() * 6.283,
+      r = 4.25 + next() * 0.62,
+      x = r * Math.sin(a),
+      z = r * Math.cos(a)
+    if (x > -2 && x < 0.2 && z > 2) continue
+    const h = next() * 0.23 + 0.074
+    add("rock", pick(["#3e6c21", "#597c32", "#6b9531", "#718738"]), x, h * 0.52, z, 0.106, h, 0.126, next(), a)
   }
   // Street light
   branch(ink, [3.28, 0, -1.38], [3.28, 4.29, -1.38], 0.093, 0.062)
@@ -364,9 +418,15 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
   sign(-2.646, 2.337, 2.633, 1.56, 0.38, "Enter My World")
   for (const s of [-1, 1]) add("pole", wood, -2.646 + s * 0.348, 2.122, 2.633, 0.048, 0.29, 0.048)
   finish()
+  scene.traverse((m) => {
+    if (m instanceof T.InstancedMesh) {
+      m.receiveShadow = true
+      m.castShadow = m.geometry.type === "BoxGeometry" || m.geometry.type === "CylinderGeometry"
+    }
+  })
   const focus = new T.Vector3(),
     anchor = new T.Vector3()
-  let yaw = 0,
+  let yaw = canvas.clientWidth > canvas.clientHeight ? -0.245 : 0,
     progress = 0,
     unit = 1
   // Keep at most one unfinished garden frame in the GPU queue. On slower
@@ -443,7 +503,7 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
       draw()
     },
     turn(delta: number) {
-      yaw = clamp(yaw - (delta / unit) * 0.19, -0.44, 0.44)
+      yaw -= (delta / unit) * 0.245
       draw()
     },
     move(dx: number, dy: number) {
@@ -471,6 +531,7 @@ export function garden(canvas: HTMLCanvasElement, targets: HTMLElement[]) {
         }
       })
       freed.forEach((m) => m.dispose())
+      sun.shadow.dispose()
       renderer.dispose()
     },
   }
