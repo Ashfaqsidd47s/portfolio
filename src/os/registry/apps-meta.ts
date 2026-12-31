@@ -150,6 +150,14 @@ export const appsMeta: AppMeta[] = [
     window: { width: 1120, height: 740, minWidth: 420, minHeight: 420 },
   },
   {
+    id: "portfolio",
+    name: "Portfolio",
+    description: "Step through Mohammad Ashfaq’s garden door to walk or cycle through a Himalayan valley.",
+    kind: "side-project",
+    column: "left",
+    window: { width: 1120, height: 740, minWidth: 360, minHeight: 400 },
+  },
+  {
     id: "about",
     name: "About me",
     description: "Who I am, what I work on, and how to reach me.",
