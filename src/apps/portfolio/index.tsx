@@ -1,324 +1,386 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ArrowRight,
-  Bike,
-  DoorOpen,
-  Map,
-  X,
-  RotateCcw,
-  Menu,
-  ChevronsUp,
-  PersonStanding,
-  Footprints,
   ArrowUpFromLine,
+  Bike,
+  ChevronsUp,
+  DoorOpen,
+  Footprints,
+  Map as MapIcon,
+  Menu,
+  Moon,
+  PersonStanding,
+  RotateCcw,
   Shirt,
+  Sun,
+  Sunset,
+  X,
 } from "lucide-react"
 import type { AppProps } from "@/os/registry/apps"
+import { profile } from "@/data/profile"
 
-import { Entrance } from "./Entrance"
-import { MapDrawing } from "./guide"
-import { clamp } from "./trails"
-import type { createRide } from "./ride"
+import type { Pick } from "./engine/garden"
+import type { Hour } from "./engine/paint"
+import type { Mode } from "./engine/player"
+import type { Near, Phase, Stage } from "./engine/stage"
+import { Chart } from "./guide"
+import radio from "./radio.mp3"
 import "./portfolio.css"
 
 type Panel = "map" | "menu" | "outfit" | null
-const arrows = ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"]
-const moves: Record<string, string> = { KeyW: "ArrowUp", KeyA: "ArrowLeft", KeyS: "ArrowDown", KeyD: "ArrowRight" }
+const OUTFITS = {
+  "Deodar green": "#1b7459",
+  "Sunset orange": "#ed6022",
+  "Glacier blue": "#2169cb",
+  "Rhododendron red": "#bd1f46",
+}
+const HOURS = [
+  ["day", "Day", Sun],
+  ["evening", "Evening", Sunset],
+  ["night", "Night", Moon],
+] as const
+const MOVES: Record<string, [number, number]> = {
+  KeyW: [0, 1],
+  ArrowUp: [0, 1],
+  KeyS: [0, -1],
+  ArrowDown: [0, -1],
+  KeyA: [-1, 0],
+  ArrowLeft: [-1, 0],
+  KeyD: [1, 0],
+  ArrowRight: [1, 0],
+}
+const typing = (e: Event) => !!(e.target as HTMLElement)?.closest?.("input,textarea,[contenteditable=true]")
+const pressing = (e: Event) => !!(e.target as HTMLElement)?.closest?.("button,a")
 
 export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
-  const stick = useRef<HTMLButtonElement>(null)
-  const [mode, setMode] = useState(0)
+  const root = useRef<HTMLDivElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null),
+    veil = useRef<HTMLDivElement>(null),
+    tag = useRef<HTMLDivElement>(null),
+    dialog = useRef<HTMLDivElement>(null),
+    stick = useRef<HTMLButtonElement>(null),
+    music = useRef<HTMLAudioElement>(null)
+  const keys = useRef(new Set<string>())
+  const drag = useRef<{ id: number; x: number; y: number; sx: number; sy: number; on: Pick; moved: boolean } | null>(null)
+  const [stage, setStage] = useState<Stage | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [phase, setPhase] = useState<Phase>("loading")
+  const [failed, setFailed] = useState(false)
+  const [near, setNear] = useState<Near>(null)
+  const [hover, setHover] = useState<Pick>(null)
+  const [panel, setPanel] = useState<Panel>(null)
+  const [mode, setModeState] = useState<Mode>("walk")
   const [crouched, setCrouched] = useState(false)
   const [sprinting, setSprinting] = useState(false)
-  const [outfit, setOutfit] = useState("#1b7459")
-  const canvas = useRef<HTMLCanvasElement>(null),
-    pin = useRef<SVGGElement>(null)
-  const engine = useRef<ReturnType<typeof createRide> | null>(null)
-  const [phase, setPhase] = useState<"cabin" | "starting" | "opening" | "ride">("cabin")
-  const [fallback, setFallback] = useState(false)
-  const [panel, setPanel] = useState<Panel>(null)
-  const [near, setNear] = useState<"outfit" | "garden" | null>(null)
+  const [outfit, setOutfit] = useState<string>(OUTFITS["Deodar green"])
+  const [hour, setHour] = useState<Hour>("day")
+  const [playing, setPlaying] = useState(false)
   const [moved, setMoved] = useState(false)
 
-  const dialog = useRef<HTMLDivElement>(null)
-  const mapPin = useRef<SVGGElement>(null)
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
-  const input = useRef({
-    turn: 0,
-    pedal: 0,
-    orbit: 0,
-    pitch: 0,
-    zoom: 1,
-    mode: 0,
-    sprint: false,
-    crouch: false,
-    color: "#1b7459",
-    jump: false,
-  })
-  const keys = useRef(new Set<string>())
-  const active = isVisible && isFocused
-  const riding = phase === "ride"
-  const interactive = active && riding && panel === null && !fallback
-  const starting = phase === "starting"
-  const gear = useCallback((next: number) => {
-    input.current.mode = next
-    setMode(next)
-    input.current.crouch = false
-    setCrouched(false)
-    engine.current?.refresh()
-  }, [])
-  const restart = useCallback(() => {
-    gear(0)
-    input.current.sprint = false
-    setSprinting(false)
-    engine.current?.go()
-    setMoved(false)
-    setPanel(null)
-  }, [gear])
-  function press(key: string, on: boolean) {
-    const held = keys.current
-    if (on) {
-      held.add(key)
-      setMoved(true)
-    } else held.delete(key)
-    input.current.turn = Number(held.has("ArrowRight")) - Number(held.has("ArrowLeft"))
-    input.current.pedal = Number(held.has("ArrowUp")) - Number(held.has("ArrowDown"))
-  }
-  function enter() {
-    if (phase === "cabin") setPhase("starting")
-  }
-  const reset = useCallback(() => {
-    setPanel(null)
-    setMoved(false)
-    gear(0)
-    input.current.sprint = false
-    setSprinting(false)
-    setFallback(false)
-    setPhase("cabin")
-  }, [gear])
-  const closePanel = useCallback(() => {
-    if (!fallback) setPanel(null)
-    else if (panel === "map") reset()
-    else setPanel("map")
-  }, [fallback, panel, reset])
+  const active = isVisible && isFocused && !failed
+  const inValley = phase === "valley"
+  const playable = active && inValley && panel === null
 
-  useEffect(
-    () => () => {
-      engine.current?.dispose()
-      engine.current = null
-    },
-    [],
-  )
   useEffect(() => {
-    if (!starting) return
-    let cancelled = false
-    async function begin() {
-      try {
-        const { createRide } = await import("./ride")
-        if (cancelled) return
-        engine.current ??= createRide(
-          canvas.current!,
-
-          pin.current!,
-          input.current,
-          setNear,
-        )
-        engine.current.go()
-        setPhase(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "ride" : "opening")
-      } catch (error) {
-        if (cancelled) return
-        console.warn("Portfolio could not start the 3D ride", error)
-        setFallback(true)
-        setPhase("ride")
-        setPanel("map")
-      }
-    }
-    void begin()
+    let current: Stage | null = null,
+      gone = false
+    import("./engine/stage")
+      .then(({ createStage }) => {
+        if (gone) return
+        current = createStage({
+          canvas: canvas.current!,
+          veil: veil.current!,
+          onPhase: setPhase,
+          onNear: setNear,
+          onHover: setHover,
+          onFail: (error) => {
+            console.warn("Portfolio could not keep its picture going", error)
+            setFailed(true)
+          },
+        })
+        const box = root.current!
+        current.resize(box.clientWidth, box.clientHeight)
+        if (import.meta.env.DEV) Object.assign(window, { portfolioStage: current })
+        setStage(current)
+      })
+      .catch((error) => {
+        console.warn("Portfolio could not start in 3D", error)
+        if (!gone) setFailed(true)
+      })
     return () => {
-      cancelled = true
+      gone = true
+      setStage(null)
+      current?.dispose()
     }
-  }, [starting])
+  }, [attempt])
   useEffect(() => {
-    if (phase !== "opening") return
-    const id = window.setTimeout(() => setPhase("ride"), 1550)
-    return () => window.clearTimeout(id)
-  }, [phase])
+    if (!stage || !root.current) return
+    const box = root.current,
+      seen = new ResizeObserver(() => stage.resize(box.clientWidth, box.clientHeight))
+    seen.observe(box)
+    return () => seen.disconnect()
+  }, [stage])
+  useEffect(() => stage?.run(active), [stage, active])
+  useEffect(() => stage?.setOutfit(outfit), [stage, outfit])
+  useEffect(() => stage?.setHour(hour), [stage, hour])
+  useEffect(() => stage?.setMode(mode), [stage, mode])
+  useEffect(() => stage?.hold("crouch", crouched), [stage, crouched])
+  useEffect(() => stage?.hold("run", sprinting), [stage, sprinting])
   useEffect(() => {
-    engine.current?.run(interactive)
+    if (!active || !(phase === "garden" || phase === "waiting")) music.current?.pause()
+  }, [active, phase])
+
+  const gear = useCallback((next: Mode) => {
+    setModeState((now) => (now === next ? "walk" : next))
+    setCrouched(false)
+  }, [])
+  const settle = useCallback(() => {
+    setModeState("walk")
+    setCrouched(false)
+    setSprinting(false)
+    setPanel(null)
+  }, [])
+  const leave = useCallback(() => {
+    settle()
+    setMoved(false)
+    stage?.leave()
+  }, [stage, settle])
+  const go = useCallback(
+    (where: "start" | "booth") => {
+      settle()
+      stage?.go(where)
+    },
+    [stage, settle],
+  )
+  const steer = useCallback(() => {
+    let [x, z] = [0, 0]
+    for (const k of keys.current) {
+      x += MOVES[k][0]
+      z += MOVES[k][1]
+    }
+    stage?.steer(Math.sign(x), Math.sign(z))
+  }, [stage])
+
+  // Let go of everything when the window loses the hiker.
+  useEffect(() => {
     function release() {
       keys.current.clear()
-      input.current.pedal = 0
-      input.current.turn = 0
+      steer()
       if (stick.current) stick.current.style.transform = ""
       drag.current = null
-      engine.current?.drag(false)
+      setSprinting(false)
     }
+    if (!playable) release()
     window.addEventListener("blur", release)
-    return () => {
-      window.removeEventListener("blur", release)
-      release()
-    }
-  }, [interactive])
+    return () => window.removeEventListener("blur", release)
+  }, [playable, steer])
+
   useEffect(() => {
     if (!active) return
-    function keydown(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
-      if (interactive && !e.repeat) {
-        if (e.code === "KeyB") gear(input.current.mode === 1 ? 0 : 1)
-        if (e.code === "KeyV") gear(input.current.mode === 2 ? 0 : 2)
-        if (e.code === "KeyC" && input.current.mode === 0) {
-          setCrouched((input.current.crouch = !input.current.crouch))
-          engine.current?.refresh()
-        }
-        if (e.code === "Space" && !(e.target as HTMLElement)?.closest("button,a")) {
+    function down(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e)) return
+      if (panel !== null) {
+        if (e.key === "Escape" || (e.code === "KeyM" && panel === "map")) {
           e.preventDefault()
-          input.current.jump = true
+          setPanel(null)
         }
-        if (e.key === "Shift") setSprinting((input.current.sprint = true))
-        if (e.code === "Escape") setPanel("menu")
-      }
-      if ((e.target as HTMLElement)?.closest("input,textarea,[contenteditable=true]")) return
-      const key = moves[e.code] || e.code
-      if (phase === "cabin" && key === "Enter" && !(e.target as HTMLElement)?.closest("a,button")) {
-        e.preventDefault()
-        setPhase("starting")
         return
       }
-      if (!riding) return
-      if (key === "Escape" && panel !== null) {
-        e.preventDefault()
-        closePanel()
+      if (phase === "garden") {
+        if (e.key === "Enter" && !pressing(e)) {
+          e.preventDefault()
+          stage?.enter()
+        }
         return
       }
-      if (key === "KeyM") {
+      if (!inValley) return
+      if (e.code in MOVES) {
         e.preventDefault()
-        if (!e.repeat) setPanel(panel === "map" && !fallback ? null : "map")
+        keys.current.add(e.code)
+        setMoved(true)
+        steer()
+        return
       }
-      if (!interactive) return
-      if (arrows.includes(key)) {
+      if (e.repeat) return
+      if (e.key === "Shift") setSprinting(true)
+      else if (e.code === "Space" && !pressing(e)) {
         e.preventDefault()
-        press(key, true)
-      }
-      if (near && key === "KeyE" && !e.repeat) {
-        e.preventDefault()
-        if (near === "garden") reset()
-        else setPanel("outfit")
-      }
-      if (key === "KeyR" && !e.repeat) {
-        restart()
-      }
+        stage?.jump()
+      } else if (e.code === "KeyB") gear("bike")
+      else if (e.code === "KeyV") gear("skate")
+      else if (e.code === "KeyC") setCrouched((c) => !c && mode === "walk")
+      else if (e.code === "KeyM") setPanel("map")
+      else if (e.code === "KeyR") go("start")
+      else if (e.code === "KeyE" && near === "garden") leave()
+      else if (e.code === "KeyE" && near) setPanel("outfit")
+      else if (e.key === "Escape") setPanel("menu")
+      else return
+      if (e.key !== "Shift") e.preventDefault()
     }
-    function keyup(e: KeyboardEvent) {
-      if (e.key === "Shift") setSprinting((input.current.sprint = false))
-      if (arrows.includes(moves[e.code] || e.code)) press(moves[e.code] || e.code, false)
+    function up(e: KeyboardEvent) {
+      if (e.key === "Shift") setSprinting(false)
+      if (keys.current.delete(e.code)) steer()
     }
-    window.addEventListener("keydown", keydown, true)
-    window.addEventListener("keyup", keyup)
+    window.addEventListener("keydown", down, true)
+    window.addEventListener("keyup", up)
     return () => {
-      window.removeEventListener("keydown", keydown, true)
-      window.removeEventListener("keyup", keyup)
+      window.removeEventListener("keydown", down, true)
+      window.removeEventListener("keyup", up)
     }
-  }, [active, phase, riding, interactive, near, panel, fallback, closePanel, gear, restart, reset])
+  }, [active, inValley, phase, panel, near, mode, stage, gear, go, leave, steer])
   useEffect(() => {
-    const el = dialog.current
-    if (!el) return
-    el.scrollTop = 0
-    el.querySelector("button")?.focus({ preventScroll: true })
-    if (panel === "map" && pin.current)
-      mapPin.current?.setAttribute("transform", pin.current.getAttribute("transform") || "")
+    dialog.current?.querySelector("button")?.focus({ preventScroll: true })
   }, [panel])
+
+  const night = hour === "night"
+  const toggleRadio = () => {
+    const a = music.current!
+    if (playing) a.pause()
+    else void a.play().catch(() => setPlaying(false))
+  }
+  function act(on: Pick) {
+    if (on === "door") stage?.enter()
+    else if (on === "lamp") setHour(night ? "day" : "night")
+    else if (on === "radio") toggleRadio()
+    else if (on === "smile") stage?.garden.laugh()
+    else if (on === "disc") stage?.garden.toggleTurn()
+  }
+  const labels: Record<NonNullable<Pick>, string> = {
+    door: "Open the door",
+    lamp: night ? "Make it day" : "Make it night",
+    radio: playing ? "Turn off the radio" : "Turn on the radio",
+    chair: "Take me anywhere",
+    smile: "Hi!",
+    disc: "",
+  }
+  const inGarden = phase === "garden" || phase === "waiting"
+  const where = (e: React.PointerEvent): [number, number] => {
+    const r = canvas.current!.getBoundingClientRect()
+    return [((e.clientX - r.left) / r.width) * canvas.current!.clientWidth, ((e.clientY - r.top) / r.height) * canvas.current!.clientHeight]
+  }
+
   return (
-    <div className="gh-root" data-phase={phase} data-phone={isPhone}>
+    <div
+      ref={root}
+      className="gh-root"
+      data-phase={phase}
+      data-phone={isPhone}
+      data-night={night && !inValley}
+      data-hover={inGarden && hover && hover !== "disc" ? hover : undefined}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <canvas
+        key={attempt}
         ref={canvas}
         className="gh-world"
-        aria-label="Explore Garhwal on foot or by bicycle"
+        aria-label={inValley ? "A Himalayan valley you can walk through" : "A garden studio in Dehradun with a painted door"}
         onWheel={(e) => {
-          if (!interactive || e.ctrlKey) return
-          const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1)
-          input.current.zoom = clamp(input.current.zoom * Math.exp(delta * 0.0012), 0.51, 1.55)
-          engine.current?.refresh()
+          if (e.ctrlKey || !active) return
+          const by = e.deltaY * (e.deltaMode === 1 ? 16 : 1)
+          if (phase === "garden" && by > 6) stage?.enter()
+          else if (inValley) stage?.zoom(by * 0.0011)
         }}
         onPointerDown={(e) => {
-          if (!interactive) return
+          if (!active || !stage || drag.current || e.button > 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
-          engine.current?.drag(true)
-          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          const on = phase === "garden" ? stage.garden.pick(...where(e)) : null
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, on, moved: false }
         }}
         onPointerMove={(e) => {
-          const p = drag.current
-          if (!p || p.id !== e.pointerId) return
-          input.current.orbit -= (e.clientX - p.x) * 0.008
-          input.current.pitch = clamp(input.current.pitch + (e.clientY - p.y) * 0.015, -0.63, 4.5)
-          p.x = e.clientX
-          p.y = e.clientY
+          if (!stage) return
+          const d = drag.current
+          if (!d) {
+            if (phase === "garden" && e.pointerType === "mouse") {
+              const [x, y] = where(e)
+              stage.garden.hover(x, y)
+              if (tag.current) tag.current.style.transform = `translate(${x}px, ${y}px)`
+            }
+            return
+          }
+          if (d.id !== e.pointerId) return
+          const dx = e.clientX - d.x,
+            dy = e.clientY - d.y
+          if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return
+          d.moved = true
+          d.x = e.clientX
+          d.y = e.clientY
+          if (inValley) stage.orbit(dx, dy)
+          else if (phase === "garden") {
+            if (d.on === "chair") stage.garden.drag(...where(e))
+            else stage.garden.turn(dx)
+          }
         }}
+        onPointerUp={(e) => {
+          const d = drag.current
+          if (!d || d.id !== e.pointerId || phase !== "garden") return
+          if (!d.moved) act(d.on)
+          else if (e.pointerType !== "mouse" && d.on !== "chair" && d.sy - e.clientY > 70 && Math.abs(e.clientX - d.sx) < 60) stage?.enter()
+        }}
+        onPointerLeave={() => !drag.current && setHover(null)}
         onLostPointerCapture={() => {
+          if (drag.current?.on === "chair" && drag.current.moved) stage?.garden.drop()
           drag.current = null
-          engine.current?.drag(false)
         }}
       />
-      {!riding && <Entrance phase={phase} active={active} enter={enter} />}
-      <section inert={panel !== null} className="gh-hud" hidden={!riding || fallback}>
+      <div ref={veil} className="gh-veil" />
+
+      <section className="gh-intro" inert={!inGarden} data-shown={inGarden || phase === "loading"}>
+        <header>
+          <div>
+            <b>{profile.name}</b>
+            <p>{profile.role}</p>
+          </div>
+          <b>{profile.location}</b>
+        </header>
+        <footer>
+          <button onClick={() => stage?.enter()} disabled={phase !== "garden"}>
+            {phase === "loading" ? "Painting the garden…" : phase === "waiting" ? "Finding the key…" : isPhone ? "Tap the door to come in" : "Scroll to come in"}
+          </button>
+          <p>
+            {isPhone
+              ? "Drag to turn, tap the lamp for night. Take the chair anywhere"
+              : "Drag to turn, click to stop, click a lamp for night. Take the chair anywhere"}
+          </p>
+        </footer>
+        <div className="gh-tag" ref={tag} data-shown={!!hover && !!labels[hover] && phase === "garden"}>
+          <span>{hover ? labels[hover] : ""}</span>
+        </div>
+        <div className="gh-quiet">
+          <button onClick={() => act("lamp")}>{labels.lamp}</button>
+          <button onClick={toggleRadio}>{labels.radio}</button>
+        </div>
+      </section>
+      <audio ref={music} src={radio} loop preload="none" onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+
+      <section className="gh-hud" inert={panel !== null || !inValley} data-shown={inValley}>
         <button className="gh-circle gh-menu" aria-label="Open menu" onClick={() => setPanel("menu")}>
           <Menu />
         </button>
-        <button className="gh-mini" onClick={() => setPanel("map")} aria-label="Open trail map">
-          <MapDrawing ref={pin} />
+        <button className="gh-mini" onClick={() => setPanel("map")} aria-label="Open the map">
+          <Chart stage={stage} round live={playable} />
         </button>
         <div className="gh-gear">
-          <button
-            className="gh-circle"
-            title="Bicycle (B)"
-            aria-label="Bicycle"
-            aria-pressed={mode === 1}
-            onClick={() => gear(mode === 1 ? 0 : 1)}
-          >
+          <button className="gh-circle" title="Bicycle (B)" aria-label="Bicycle" aria-pressed={mode === "bike"} onClick={() => gear("bike")}>
             <Bike />
           </button>
-          <button
-            className="gh-circle"
-            title="Skateboard (V)"
-            aria-label="Skateboard"
-            aria-pressed={mode === 2}
-            onClick={() => gear(mode === 2 ? 0 : 2)}
-          >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              fill="none"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-            >
+          <button className="gh-circle" title="Skateboard (V)" aria-label="Skateboard" aria-pressed={mode === "skate"} onClick={() => gear("skate")}>
+            <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round">
               <path d="M2 7Q4 11 7 11H17Q20 11 22 7" />
               <circle cx="7" cy="16" r="1.5" />
               <circle cx="17" cy="16" r="1.5" />
             </svg>
           </button>
-          <button
-            className="gh-circle"
-            title="Walk"
-            aria-label="Walk"
-            aria-pressed={mode === 0}
-            onClick={() => gear(0)}
-          >
+          <button className="gh-circle" title="On foot" aria-label="On foot" aria-pressed={mode === "walk"} onClick={() => gear("walk")}>
             <Footprints />
           </button>
         </div>
         {near ? (
-          <button className="gh-btn gh-prompt" onClick={() => (near === "garden" ? reset() : setPanel("outfit"))}>
-            {near === "garden" ? "Return to garden" : "Try on an outfit"} <ArrowRight size={16} />
+          <button className="gh-btn gh-prompt" onClick={() => (near === "garden" ? leave() : setPanel("outfit"))}>
+            {!isPhone && <kbd>E</kbd>}
+            {near === "garden" ? "Back to the garden" : "Try on an outfit"} <ArrowRight size={16} />
           </button>
         ) : (
-          !moved && (
-            <div className="gh-hint">
-              {isPhone
-                ? "Try on a jacket in the dressing room ahead on your right."
-                : "WASD to walk, Shift to run, drag to look"}
-            </div>
-          )
+          !moved && inValley && <div className="gh-hint">{isPhone ? "Use the stick to walk, drag to look around" : "WASD to walk, Shift to run, drag to look around"}</div>
         )}
         <div
           className="gh-stick"
@@ -327,165 +389,117 @@ export default function Portfolio({ isFocused, isVisible, isPhone }: AppProps) {
             setMoved(true)
           }}
           onPointerMove={(e) => {
-            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-            const rect = e.currentTarget.getBoundingClientRect()
-            const x = e.clientX - rect.left - rect.width / 2,
-              y = e.clientY - rect.top - rect.height / 2
-            const radius = rect.width * 0.31,
+            if (!stage || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const box = e.currentTarget.getBoundingClientRect()
+            const x = e.clientX - box.left - box.width / 2,
+              y = e.clientY - box.top - box.height / 2,
+              radius = box.width * 0.31,
               scale = Math.max(radius, Math.hypot(x, y))
-            stick.current!.style.transform =
-              "translate(" + (x * radius) / scale + "px," + (y * radius) / scale + "px)"
-            input.current.pedal = -y / scale
-            input.current.turn = x / scale
+            stick.current!.style.transform = `translate(${(x * radius) / scale}px, ${(y * radius) / scale}px)`
+            stage.steer(x / scale, -y / scale)
           }}
           onLostPointerCapture={() => {
             if (stick.current) stick.current.style.transform = ""
-            input.current.turn = input.current.pedal = 0
+            steer()
           }}
         >
-          <button
-            ref={stick}
-            aria-label="Movement joystick"
-            onClick={(e) => {
-              if (e.detail === 0) {
-                press("ArrowUp", true)
-                window.setTimeout(() => press("ArrowUp", false), 400)
-              }
-            }}
-          />
+          <button ref={stick} aria-label="Movement joystick" tabIndex={-1} />
         </div>
         <div className="gh-actions">
           <button
             className="gh-circle"
-            title="Crouch (C)"
             aria-label="Crouch"
             aria-pressed={crouched}
             onClick={() => {
-              if (mode) gear(0)
-              setCrouched((input.current.crouch = !input.current.crouch))
-              engine.current?.refresh()
+              setModeState("walk")
+              setCrouched((c) => !c)
             }}
           >
             <PersonStanding />
           </button>
-          <button
-            className="gh-circle"
-            title="Jump (Space)"
-            aria-label="Jump"
-            onClick={() => {
-              input.current.jump = true
-            }}
-          >
+          <button className="gh-circle" aria-label="Jump" onClick={() => stage?.jump()}>
             <ArrowUpFromLine />
           </button>
-          <button
-            className="gh-circle"
-            title="Sprint (Shift)"
-            aria-label="Sprint"
-            aria-pressed={sprinting}
-            onClick={() => setSprinting((input.current.sprint = !input.current.sprint))}
-          >
+          <button className="gh-circle" aria-label="Run" aria-pressed={sprinting} onClick={() => setSprinting((s) => !s)}>
             <ChevronsUp />
           </button>
         </div>
       </section>
-      {panel !== null && (
-        <div
-          className="gh-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closePanel()
-          }}
-        >
-          <div
-            role="dialog"
-            className="gh-guide"
-            ref={dialog}
-            aria-label={panel === "outfit" ? "Dressing room" : panel === "menu" ? "Valley menu" : "Valley map"}
-          >
-            <div>
-              <div className="gh-bar">
-                <h2>
-                  {panel === "outfit" ? "Dressing room" : panel === "menu" ? "Garhwal Himalayas" : "First valley"}
-                </h2>
-                <button aria-label="Close" onClick={closePanel}>
-                  <X size={21} />
-                </button>
-              </div>
-              {panel === "menu" ? (
-                <>
-                  <p>Walk through the meadow or cycle along the winding road to the footbridge.</p>
-                  <p>
-                    {isPhone
-                      ? "Use the joystick to move and turn. Drag the scenery to look around."
-                      : "Walk with WASD or the arrow keys. Drag to look around. Use Shift to run, Space to jump, C to crouch and E to interact. Press B for the bike or V for the skateboard."}
-                  </p>
-                  <button className="gh-btn" onClick={() => setPanel("map")}>
-                    <Map size={18} /> Valley map
-                  </button>
-                  <button className="gh-btn" onClick={restart}>
-                    <RotateCcw size={18} /> Restart
-                  </button>
-                  <button className="gh-btn" onClick={reset}>
-                    <DoorOpen size={18} /> Back to garden
-                  </button>
-                </>
-              ) : panel === "outfit" ? (
-                <>
-                  <p>Choose a jacket for your trip.</p>
-                  {Object.entries({
-                    "Deodar green": "#1b7459",
-                    "Sunset orange": "#ed6022",
-                    "Glacier blue": "#2169cb",
-                    "Rhododendron red": "#bd1f46",
-                  }).map(([name, c]) => (
-                    <button
-                      key={name}
-                      className="gh-btn"
-                      onClick={() => {
-                        gear(0)
-                        input.current.color = c
-                        setOutfit(c)
-                        setPanel(null)
-                      }}
-                    >
-                      <Shirt fill={c} />
-                      {name}
-                      {outfit === c ? " ✓" : ""}
+
+      {panel !== null && inValley && (
+        <div className="gh-backdrop" data-side={panel === "outfit"} onClick={(e) => e.target === e.currentTarget && setPanel(null)}>
+          <div role="dialog" className="gh-guide" ref={dialog} aria-label={panel === "outfit" ? "Dressing room" : panel === "menu" ? "Menu" : "Map"}>
+            <div className="gh-bar">
+              <h2>{panel === "outfit" ? "Dressing room" : panel === "menu" ? "Garhwal Himalayas" : "First valley"}</h2>
+              <button aria-label="Close" onClick={() => setPanel(null)}>
+                <X size={21} />
+              </button>
+            </div>
+            {panel === "menu" ? (
+              <>
+                <p>
+                  {isPhone
+                    ? "Use the stick to move and drag the scenery to look around."
+                    : "Walk with WASD or the arrow keys and drag to look around. Shift runs, Space jumps, C crouches, E does whatever is nearby. B takes the bicycle, V the skateboard."}
+                </p>
+                <div className="gh-hours" role="group" aria-label="Time of day">
+                  {HOURS.map(([id, name, Icon]) => (
+                    <button key={id} aria-pressed={hour === id} onClick={() => setHour(id)}>
+                      <Icon size={18} /> {name}
                     </button>
                   ))}
-                </>
-              ) : (
-                <div className="gh-atlas">
-                  <MapDrawing ref={mapPin} />
-                  <div>
-                    {fallback ? (
-                      <p>
-                        This device couldn’t start WebGL 2. Open the file in a browser with hardware acceleration
-                        to walk through the valley.
-                      </p>
-                    ) : (
-                      <>
-                        <p>Follow the river to the wooden bridge. The snowy peaks are to the north.</p>
-                        <button className="gh-btn" onClick={restart}>
-                          <RotateCcw size={17} /> Meadow
-                        </button>
-                        <button
-                          className="gh-btn"
-                          onClick={() => {
-                            engine.current?.go(true)
-                            setPanel("outfit")
-                            setMoved(true)
-                          }}
-                        >
-                          <Shirt size={17} /> Dressing room
-                        </button>
-                      </>
-                    )}
-                  </div>
                 </div>
-              )}
-            </div>
+                <div className="gh-row">
+                  <button className="gh-btn" onClick={() => setPanel("map")}>
+                    <MapIcon size={17} /> Map
+                  </button>
+                  <button className="gh-btn" onClick={() => go("start")}>
+                    <RotateCcw size={17} /> Start again
+                  </button>
+                  <button className="gh-btn" onClick={leave}>
+                    <DoorOpen size={17} /> Back to the garden
+                  </button>
+                </div>
+              </>
+            ) : panel === "outfit" ? (
+              <div className="gh-racks">
+                {Object.entries(OUTFITS).map(([name, c]) => (
+                  <button key={name} aria-pressed={outfit === c} onClick={() => setOutfit(c)}>
+                    <Shirt fill={c} /> {name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <Chart stage={stage} live={false} />
+                <div className="gh-row">
+                  <button className="gh-btn" onClick={() => go("start")}>
+                    <RotateCcw size={17} /> The gate
+                  </button>
+                  <button className="gh-btn" onClick={() => go("booth")}>
+                    <Shirt size={17} /> Dressing room
+                  </button>
+                </div>
+              </>
+            )}
           </div>
+        </div>
+      )}
+      {failed && (
+        <div className="gh-sorry" role="alert">
+          <b>The paint would not dry.</b>
+          <p>This world needs WebGL 2. Turn on hardware acceleration in your browser, or try again.</p>
+          <button
+            className="gh-btn"
+            onClick={() => {
+              setFailed(false)
+              setPhase("loading")
+              settle()
+              setAttempt((n) => n + 1)
+            }}
+          >
+            <RotateCcw size={17} /> Try again
+          </button>
         </div>
       )}
     </div>

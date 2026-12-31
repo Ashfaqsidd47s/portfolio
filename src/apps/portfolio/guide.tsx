@@ -1,48 +1,92 @@
-import { forwardRef } from "react"
-import { booth, riverZ, trails, bridges, start } from "./trails"
+import { useEffect, useRef } from "react"
+import type { Stage } from "./engine/stage"
+import { BOOTH, GATE, HALF } from "./engine/land"
 
-export const MapDrawing = forwardRef<SVGGElement>(function MapDrawing(_, ref) {
-  return (
-    <svg
-      className="gh-chart"
-      viewBox="-25 -26 50 64"
-      role="img"
-      aria-label="First valley map with your current position"
-    >
-      <rect x="-62" y="-72" width="124" height="148" fill="#97be69" />
-      <path d="M-18 -24Q-26 -9 -17 9T-13 43H20Q11 19 19 9T12 -33Z" fill="#bbd87e" />
-      <path d="M-20 15Q3 1 14 5T21 31Q4 28 -18 47Z" fill="#d7df85" opacity=".63" />
-      <path d={`M-55 ${riverZ}h110`} stroke="#68b8d4" strokeWidth="6" />
-      {trails.map((line, i) => (
-        <polyline
-          key={i}
-          points={line.map((p) => p.x + "," + p.z).join(" ")}
-          fill="none"
-          stroke="#ae9874"
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-        />
-      ))}
-      {bridges.map((x) => (
-        <rect key={x} x={x - 2} y={riverZ - 3.4} width="4" height="6.8" fill="#8a6944" />
-      ))}
-      {[-1, 1].map((side) => (
-        <g key={side}>
-          {Array.from({ length: 12 }, (_, i) => (
-            <path
-              key={i}
-              transform={`translate(${side * (17 + Math.sin(i * 2) * 2.5)} ${i * 5 - 22})`}
-              fill="#67934d"
-              d="M0-2.5L2 1.3H.4V2H-.4V1.3H-2Z"
-            />
-          ))}
-        </g>
-      ))}
-      <circle cx={booth.x} cy={booth.z} r="1.95" fill="#ce4132" stroke="white" strokeWidth=".6" />
-      <circle cx={start.x} cy={start.z} r="1.45" fill="#1475cb" stroke="white" strokeWidth=".6" />
-      <g ref={ref} transform="translate(3.2 25)">
-        <path d="M0-3.7L2.6 2.9L0 1.9L-2.6 2.9Z" fill="#f0573c" stroke="white" strokeWidth=".7" />
-      </g>
-    </svg>
-  )
-})
+/** The painted chart as a picture, made once and shared by both maps. */
+const painted = new WeakMap<Uint8ClampedArray<ArrayBuffer>, HTMLCanvasElement>()
+function picture(chart: Uint8ClampedArray<ArrayBuffer>) {
+  const ready = painted.get(chart)
+  if (ready) return ready
+  const size = Math.sqrt(chart.length / 4),
+    el = document.createElement("canvas")
+  el.width = el.height = size
+  el.getContext("2d")!.putImageData(new ImageData(chart, size, size), 0, 0)
+  painted.set(chart, el)
+  return el
+}
+
+/** round: follows the hiker. Otherwise the whole valley. */
+export function Chart({ stage, round = false, live }: { stage: Stage | null; round?: boolean; live: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const el = canvas.current,
+      c = el?.getContext("2d")
+    if (!el || !c || !stage) return
+    let frame = 0,
+      last = 0
+    function paint(now: number) {
+      if (live) frame = requestAnimationFrame(paint)
+      if (live && now - last < 32) return
+      last = now
+      const chart = stage!.chart()
+      if (!el || !c || !chart) return
+      const box = el.clientWidth,
+        dpr = Math.min(devicePixelRatio, 2),
+        size = Math.round(box * dpr)
+      if (!size) return
+      if (el.width !== size) el.width = el.height = size
+      const { x, z, yaw, view } = stage!.where()
+      // Pixels to a metre, and which part of the world is in the middle.
+      const span = round ? 118 : HALF * 1.44,
+        k = size / span,
+        cx = round ? x : 0,
+        cz = round ? z : 30
+      const at = (mx: number, mz: number): [number, number] => [(mx - cx) * k + size / 2, (mz - cz) * k + size / 2]
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.imageSmoothingQuality = "high"
+      c.fillStyle = "#7a7468"
+      c.fillRect(0, 0, size, size)
+      const [ox, oy] = at(-HALF, -HALF)
+      c.drawImage(picture(chart), ox, oy, HALF * 2 * k, HALF * 2 * k)
+      const u = size / (round ? 100 : 170)
+      c.lineWidth = u * 1.1
+      c.strokeStyle = "#fffdf4"
+      for (const [mx, mz, colour] of [
+        [BOOTH.x, BOOTH.z, "#d6402f"],
+        [GATE.x, GATE.z, "#2f8f8a"],
+      ] as const) {
+        const [px, py] = at(mx, mz)
+        c.beginPath()
+        c.arc(px, py, u * 3.6, 0, 7)
+        c.fillStyle = colour
+        c.fill()
+        c.stroke()
+      }
+      const [px, py] = at(x, z)
+      c.translate(px, py)
+      c.rotate(view)
+      const cone = c.createLinearGradient(0, 0, 0, -u * 24)
+      cone.addColorStop(0, "rgba(255,255,255,.62)")
+      cone.addColorStop(1, "rgba(255,255,255,0)")
+      c.fillStyle = cone
+      c.beginPath()
+      c.moveTo(0, 0)
+      c.lineTo(-u * 13, -u * 24)
+      c.lineTo(u * 13, -u * 24)
+      c.fill()
+      c.rotate(yaw - view)
+      c.beginPath()
+      c.moveTo(0, -u * 7)
+      c.lineTo(u * 5, u * 5.4)
+      c.lineTo(0, u * 2.8)
+      c.lineTo(-u * 5, u * 5.4)
+      c.closePath()
+      c.fillStyle = "#f2532f"
+      c.fill()
+      c.stroke()
+    }
+    frame = requestAnimationFrame(paint)
+    return () => cancelAnimationFrame(frame)
+  }, [stage, round, live])
+  return <canvas ref={canvas} className="gh-chart" role="img" aria-label="Map of the valley with your position" />
+}
