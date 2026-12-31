@@ -1,0 +1,450 @@
+.gh-root {
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+
+  letter-spacing: 0;
+  user-select: none;
+}
+.gh-root [hidden] {
+  display: none !important;
+}
+.gh-root button,
+.gh-root a {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.gh-root :is(button, a):focus-visible {
+  outline: 3px solid #09e7df;
+  outline-offset: 3px;
+}
+.gh-world,
+.gh-hud,
+.gh-intro {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.gh-world {
+  touch-action: none;
+  cursor: grab;
+}
+.gh-world:active {
+  cursor: grabbing;
+}
+.gh-hud {
+  pointer-events: none;
+}
+.gh-root .gh-hud button {
+  pointer-events: auto;
+}
+.gh-root {
+  font:
+    500 16px/1.35 system-ui,
+    sans-serif;
+  color: white;
+  background: #f7edda;
+  --ink: #112043;
+  --cell: clamp(40px, 6.4cqh, 54px);
+  --gap: clamp(12px, 3cqh, 28px);
+  --mini: clamp(72px, 13cqh, 118px);
+}
+.gh-root :is(button, a) {
+  -webkit-tap-highlight-color: transparent;
+  color: inherit;
+  font: inherit;
+}
+.gh-intro {
+  background: radial-gradient(ellipse at 52% 28%, #fff9ed, #f6ecd9 67%, #ead8be);
+  color: #302921;
+  touch-action: none;
+  transition: background 0.4s;
+  --u: 60px;
+  overflow: hidden;
+  cursor: grab;
+}
+.gh-intro[data-night="true"] {
+  background: radial-gradient(ellipse at 67% 42%, #415272, #192644 68%, #0f1634);
+  color: #fff3d2;
+}
+.gh-intro canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.gh-intro :is(header, footer) {
+  position: absolute;
+  left: 5%;
+  width: 90%;
+  pointer-events: none;
+  font-size: clamp(13px, min(3.6cqw, 2.85cqh), 21px);
+  line-height: 1.5;
+}
+.gh-intro header {
+  top: 4%;
+  display: flex;
+  justify-content: space-between;
+}
+.gh-intro footer {
+  bottom: 2.7%;
+  text-align: center;
+  text-shadow: 0 1px 4px #fff8;
+}
+.gh-intro[data-night="true"] footer {
+  text-shadow: 0 1px 4px #0008;
+}
+@container (aspect-ratio >= 1/1) {
+  .gh-intro footer {
+    font-size: clamp(12px, 2.35cqh, 17px);
+  }
+  .gh-intro header {
+    top: 3%;
+    left: 3%;
+    width: 94%;
+  }
+}
+.gh-intro p {
+  margin: 0;
+  opacity: 0.8;
+  font-size: 0.96em;
+}
+.gh-root .gh-hot,
+.gh-loading {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  overflow: visible;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.gh-loading {
+  top: 50%;
+  left: 50%;
+}
+.gh-intro:not([data-state="ready"]) .gh-hot,
+.gh-root:not([data-phase="cabin"]) .gh-hot {
+  display: none;
+}
+.gh-hot span {
+  position: absolute;
+  background: #101d4b;
+  color: white;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -85%) rotate(-2deg);
+  font-size: clamp(11px, calc(var(--u) * 0.265), 18px);
+  padding: 0.32em 0.91em;
+  white-space: nowrap;
+  font-weight: 650;
+  clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%);
+  transition: background 0.2s;
+}
+.gh-hot:hover span,
+.gh-radio[aria-pressed="true"] span {
+  background: #ba4226;
+}
+.gh-chair span {
+  top: -88%;
+}
+.gh-chair {
+  cursor: grab;
+}
+.gh-chair:active {
+  cursor: grabbing;
+}
+.gh-light span {
+  top: 110%;
+  transform: translate(-50%, -10%) rotate(-2deg);
+}
+.gh-radio span {
+  left: 35%;
+}
+.gh-door span {
+  left: 62%;
+  top: -8%;
+}
+.gh-door i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 6px;
+  border-radius: 5px;
+  background: #ffb922;
+  width: 0;
+}
+.gh-door[data-holding="true"] i {
+  width: 100%;
+  transition: width 0.85s linear;
+}
+.gh-door[data-holding="true"] span {
+  background: #12735d;
+}
+.gh-root[data-phase="opening"] .gh-intro {
+  animation: gh-enter 1.5s both;
+  pointer-events: none;
+}
+.gh-root[data-phase="opening"] :is(header, footer) {
+  opacity: 0;
+}
+@keyframes gh-enter {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    filter: brightness(2);
+  }
+}
+.gh-root :is(.gh-btn, .gh-circle, .gh-mini),
+.gh-guide a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.gh-root .gh-btn {
+  background: var(--ink);
+  color: #fff9e2;
+  padding: 10px 16px;
+  border-radius: 26px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.gh-root .gh-btn:hover {
+  background: #2c5873;
+}
+.gh-root .gh-mini,
+.gh-root .gh-circle,
+.gh-stick {
+  background: #0a243e63;
+  border: 1.25px solid #ffffffa6;
+  color: white;
+  border-radius: 50%;
+  width: var(--cell);
+  aspect-ratio: 1;
+  box-shadow: 0 2px 7px #13213414;
+}
+.gh-root .gh-circle:hover,
+.gh-root .gh-circle[aria-pressed="true"] {
+  background: #082752ad;
+  border-color: white;
+}
+.gh-menu,
+.gh-gear,
+.gh-mini,
+.gh-actions,
+.gh-stick {
+  position: absolute;
+}
+.gh-menu {
+  left: var(--gap);
+  top: var(--gap);
+}
+.gh-root .gh-mini {
+  right: var(--gap);
+  top: var(--gap);
+  width: var(--mini);
+  border: 2px solid white;
+  overflow: hidden;
+  background: #a8c665;
+}
+.gh-chart {
+  width: 100%;
+  display: block;
+}
+.gh-mini .gh-chart {
+  height: 100%;
+}
+.gh-gear,
+.gh-actions {
+  display: flex;
+  flex-direction: column;
+  gap: min(1.35cqh, 14px);
+  align-items: center;
+  right: calc(var(--gap) + (var(--mini) - var(--cell)) / 2);
+  top: calc(var(--gap) + var(--mini) + 1.7cqh);
+}
+.gh-actions {
+  top: auto;
+  bottom: 6%;
+}
+.gh-actions .gh-circle:last-child {
+  width: calc(var(--cell) * 1.29);
+}
+.gh-actions .gh-circle:last-child svg {
+  width: 31px;
+  height: 31px;
+}
+.gh-root .gh-stick {
+  left: 6%;
+  bottom: 6%;
+  width: clamp(86px, min(29cqw, 16cqh), 143px);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.gh-root .gh-stick button {
+  background: #fcfffbd9;
+  width: 43%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  touch-action: none;
+}
+.gh-hint,
+.gh-root .gh-prompt {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 7%;
+  width: max-content;
+  max-width: min(55%, 550px);
+  text-align: center;
+  font-size: clamp(13px, 2cqh, 16px);
+  line-height: 1.4;
+  padding: 0.72em 1.5em;
+  margin: 0;
+  border-radius: 36px;
+  background: #10261cbf;
+  color: white;
+}
+.gh-hint small {
+  display: block;
+  opacity: 0.89;
+  margin-top: 2px;
+}
+.gh-root .gh-prompt {
+  background: #122339;
+}
+.gh-root[data-phone="false"] .gh-stick {
+  display: none;
+}
+@container (aspect-ratio < 1/1) {
+  .gh-root .gh-stick {
+    display: grid;
+  }
+  .gh-hint,
+  .gh-root .gh-prompt {
+    bottom: 24%;
+    max-width: 91%;
+    font-size: clamp(12px, 3.6cqw, 16px);
+  }
+  .gh-hint small {
+    display: none;
+  }
+  .gh-actions {
+    bottom: 4%;
+    right: 7%;
+    display: grid;
+    grid-template-columns: auto auto;
+  }
+  .gh-actions .gh-circle:last-child {
+    grid-column: 2;
+  }
+  .gh-actions .gh-circle:nth-child(2) {
+    grid-column: 2;
+  }
+  .gh-intro header {
+    top: 3%;
+  }
+}
+@container (height < 530px) {
+  .gh-gear {
+    flex-direction: row;
+    right: calc(var(--gap) + var(--mini) + 12px);
+    top: var(--gap);
+  }
+  .gh-actions {
+    right: var(--gap);
+    bottom: var(--gap);
+  }
+  .gh-hint small {
+    display: none;
+  }
+  .gh-intro footer p {
+    display: none;
+  }
+}
+.gh-guide {
+  margin: auto;
+  width: min(92%, 470px);
+  max-height: 88%;
+  overscroll-behavior: contain;
+  background: #fff9e8;
+  color: var(--ink);
+  border: 1px solid #fffdfa;
+  border-radius: 18px;
+  box-shadow: 0 12px 44px #15242545;
+  font:
+    400 15px/1.52 system-ui,
+    sans-serif;
+  user-select: text;
+}
+.gh-backdrop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: #1b132980;
+}
+.gh-guide {
+  overflow: auto;
+}
+.gh-guide:has(.gh-atlas) {
+  width: min(94%, 610px);
+}
+.gh-atlas {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  align-items: center;
+  gap: 18px;
+}
+.gh-atlas svg.gh-chart {
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+@container (width < 490px) {
+  .gh-atlas {
+    gap: 8px;
+    grid-template-columns: 34% 1fr;
+  }
+  .gh-atlas .gh-btn {
+    font-size: 13px;
+    padding: 9px 11px;
+    margin: 8px 0 0;
+  }
+}
+.gh-guide > div {
+  padding: 0 22px 22px;
+}
+.gh-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0 -22px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #112043;
+  color: #fff8e3;
+  padding: 11px 18px;
+  font:
+    600 20px/1.2 system-ui,
+    sans-serif;
+}
+.gh-bar button {
+  padding: 4px;
+}
+.gh-guide p {
+  margin: 0.75em 0;
+}
+.gh-guide .gh-btn {
+  margin: 10px 8px 0 0;
+}
+.gh-bar h2 {
+  font: inherit;
+}
